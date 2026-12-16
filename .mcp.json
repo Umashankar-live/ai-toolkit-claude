@@ -1,0 +1,158 @@
+{
+  "mcpServers": {
+    "aws": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-proxy-for-aws-cli@latest",
+        "https://aws-mcp.us-east-1.api.aws/mcp",
+        "--profile", "${DEVOPS_AWS_PROFILE:-devops-readonly}",
+        "--region", "${DEVOPS_AWS_REGION:-us-east-1}",
+        "--metadata", "AWS_REGION=${DEVOPS_AWS_REGION:-us-east-1}",
+        "--read-only"
+      ]
+    },
+    "aws-write": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-proxy-for-aws-cli@latest",
+        "https://aws-mcp.us-east-1.api.aws/mcp",
+        "--profile", "${DEVOPS_AWS_WRITE_PROFILE:-devops-write}",
+        "--region", "${DEVOPS_AWS_REGION:-us-east-1}",
+        "--metadata", "AWS_REGION=${DEVOPS_AWS_REGION:-us-east-1}"
+      ]
+    },
+    "aws-knowledge": {
+      "type": "http",
+      "url": "https://knowledge-mcp.global.api.aws"
+    },
+    "aws-pricing": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "awslabs.aws-pricing-mcp-server@latest", "awslabs.aws-pricing-mcp-server.exe"],
+      "env": {
+        "FASTMCP_LOG_LEVEL": "ERROR",
+        "AWS_PROFILE": "${DEVOPS_AWS_PROFILE:-devops-readonly}",
+        "AWS_REGION": "us-east-1"
+      }
+    },
+    "eks": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from", "awslabs.eks-mcp-server@latest", "awslabs.eks-mcp-server.exe",
+        "--allow-sensitive-data-access"
+      ],
+      "env": {
+        "AWS_PROFILE": "${DEVOPS_AWS_PROFILE:-devops-readonly}",
+        "AWS_REGION": "${DEVOPS_AWS_REGION:-us-east-1}",
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      }
+    },
+    "eks-write": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from", "awslabs.eks-mcp-server@latest", "awslabs.eks-mcp-server.exe",
+        "--allow-write",
+        "--allow-sensitive-data-access"
+      ],
+      "env": {
+        "AWS_PROFILE": "${DEVOPS_AWS_WRITE_PROFILE:-devops-write}",
+        "AWS_REGION": "${DEVOPS_AWS_REGION:-us-east-1}",
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      }
+    },
+    "cloudwatch": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "awslabs.cloudwatch-mcp-server@latest", "awslabs.cloudwatch-mcp-server.exe"],
+      "env": {
+        "AWS_PROFILE": "${DEVOPS_AWS_PROFILE:-devops-readonly}",
+        "AWS_REGION": "${DEVOPS_AWS_REGION:-us-east-1}",
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      }
+    },
+    "prometheus-amp": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from", "awslabs.prometheus-mcp-server@latest", "awslabs.prometheus-mcp-server.exe",
+        "--url", "${AMP_WORKSPACE_URL:-https://aps-workspaces.us-east-1.amazonaws.com/workspaces/<WORKSPACE_ID>}",
+        "--region", "${DEVOPS_AWS_REGION:-us-east-1}",
+        "--profile", "${DEVOPS_AWS_PROFILE:-devops-readonly}"
+      ],
+      "env": {
+        "FASTMCP_LOG_LEVEL": "ERROR"
+      }
+    },
+    "grafana": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run", "--rm", "-i",
+        "-e", "GRAFANA_URL",
+        "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN",
+        "grafana/mcp-grafana", "-t", "stdio"
+      ],
+      "env": {
+        "GRAFANA_URL": "${GRAFANA_URL:-https://grafana.example.com}",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "${GRAFANA_SERVICE_ACCOUNT_TOKEN:-}"
+      }
+    },
+    "argocd": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "argocd-mcp@latest", "stdio"],
+      "env": {
+        "ARGOCD_BASE_URL": "${ARGOCD_BASE_URL:-https://argocd.example.com}",
+        "ARGOCD_API_TOKEN": "${ARGOCD_API_TOKEN:-}",
+        "MCP_READ_ONLY": "true"
+      }
+    },
+    "argocd-write": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "argocd-mcp@latest", "stdio"],
+      "env": {
+        "ARGOCD_BASE_URL": "${ARGOCD_BASE_URL:-https://argocd.example.com}",
+        "ARGOCD_API_TOKEN": "${ARGOCD_API_TOKEN:-}"
+      }
+    },
+    "terraform": {
+      "type": "stdio",
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "hashicorp/terraform-mcp-server"]
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_PAT:-}",
+        "X-MCP-Toolsets": "repos,pull_requests,actions,issues",
+        "X-MCP-Readonly": "true"
+      }
+    },
+    "github-write": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_PAT:-}",
+        "X-MCP-Toolsets": "repos,pull_requests,actions"
+      }
+    },
+    "azure-devops": {
+      "type": "http",
+      "url": "https://mcp.dev.azure.com/${ADO_ORG:-<ORG>}",
+      "headers": {
+        "X-MCP-Toolsets": "core,pipelines,repos",
+        "X-MCP-Readonly": "true"
+      }
+    },
+    "jira": {
+      "type": "http",
+      "url": "https://mcp.atlassian.com/v2/mcp"
+    }
+  }
+}
