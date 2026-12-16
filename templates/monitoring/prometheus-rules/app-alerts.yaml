@@ -1,0 +1,95 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: <SERVICE>-alerts
+  labels:
+    release: kube-prometheus-stack # must match the Prometheus ruleSelector
+spec:
+  groups:
+    - name: <SERVICE>.availability
+      rules:
+        - alert: PodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"<PROJECT>-.*", container="<SERVICE>"}[15m]) > 3
+          for: 5m
+          labels: { severity: critical, service: <SERVICE> }
+          annotations:
+            summary: "{{ $labels.pod }} is restarting"
+            description: "{{ $labels.pod }} in {{ $labels.namespace }} restarted {{ $value }} times in 15m."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#crashloop"
+        - alert: PodNotReady
+          expr: sum by (namespace, pod) (kube_pod_status_ready{namespace=~"<PROJECT>-.*", condition="false", pod=~"<SERVICE>-.*"}) > 0
+          for: 10m
+          labels: { severity: warning, service: <SERVICE> }
+          annotations:
+            summary: "{{ $labels.pod }} not ready for 10m"
+            description: "Pod {{ $labels.pod }} in {{ $labels.namespace }} is not Ready."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#not-ready"
+        - alert: HpaMaxedOut
+          expr: kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler="<SERVICE>"} >= kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler="<SERVICE>"}
+          for: 15m
+          labels: { severity: warning, service: <SERVICE> }
+          annotations:
+            summary: "<SERVICE> HPA at max replicas"
+            description: "HPA in {{ $labels.namespace }} has been at max replicas for 15m."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#hpa-max"
+    - name: <SERVICE>.http
+      rules:
+        - alert: High5xxRate
+          expr: |
+            sum by (namespace) (rate(http_server_requests_seconds_count{service="<SERVICE>", status=~"5.."}[5m]))
+              / sum by (namespace) (rate(http_server_requests_seconds_count{service="<SERVICE>"}[5m])) > 0.05
+          for: 5m
+          labels: { severity: critical, service: <SERVICE> }
+          annotations:
+            summary: "<SERVICE> 5xx rate above 5%"
+            description: "5xx ratio is {{ $value | humanizePercentage }} in {{ $labels.namespace }}."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#5xx"
+        - alert: HighLatencyP95
+          expr: |
+            histogram_quantile(0.95, sum by (namespace, le) (rate(http_server_requests_seconds_bucket{service="<SERVICE>"}[5m]))) > 1
+          for: 10m
+          labels: { severity: warning, service: <SERVICE> }
+          annotations:
+            summary: "<SERVICE> p95 latency above 1s"
+            description: "p95 latency is {{ $value }}s in {{ $labels.namespace }}."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#latency"
+    - name: <SERVICE>.resources
+      rules:
+        - alert: JvmHeapHigh
+          expr: |
+            sum by (namespace, pod) (jvm_memory_used_bytes{service="<SERVICE>", area="heap"})
+              / sum by (namespace, pod) (jvm_memory_max_bytes{service="<SERVICE>", area="heap"}) > 0.9
+          for: 10m
+          labels: { severity: warning, service: <SERVICE> }
+          annotations:
+            summary: "{{ $labels.pod }} heap above 90%"
+            description: "JVM heap usage is {{ $value | humanizePercentage }}."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#heap"
+        - alert: ContainerMemoryNearLimit
+          expr: |
+            max by (namespace, pod) (container_memory_working_set_bytes{container="<SERVICE>"})
+              / max by (namespace, pod) (kube_pod_container_resource_limits{container="<SERVICE>", resource="memory"}) > 0.9
+          for: 10m
+          labels: { severity: warning, service: <SERVICE> }
+          annotations:
+            summary: "{{ $labels.pod }} memory above 90% of limit"
+            description: "Working set is {{ $value | humanizePercentage }} of the limit; OOMKill risk."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#memory"
+    - name: <SERVICE>.gitops
+      rules:
+        - alert: ArgoAppDegraded
+          expr: argocd_app_info{name=~"<SERVICE>-.*", health_status!~"Healthy|Progressing"} == 1
+          for: 10m
+          labels: { severity: critical, service: <SERVICE> }
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} is {{ $labels.health_status }}"
+            description: "Application {{ $labels.name }} health is {{ $labels.health_status }}."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#argocd"
+        - alert: ArgoAppOutOfSync
+          expr: argocd_app_info{name=~"<SERVICE>-.*", sync_status="OutOfSync"} == 1
+          for: 30m
+          labels: { severity: warning, service: <SERVICE> }
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} OutOfSync for 30m"
+            description: "Git and live state differ for {{ $labels.name }}."
+            runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#argocd"

@@ -1,0 +1,33 @@
+# Copy to terraform.tfvars (git-ignored if it ever holds sensitive values; this file must not).
+project     = "<PROJECT>"
+environment = "dev"
+region      = "<AWS_REGION>"
+
+vpc_cidr           = "10.10.0.0/16"
+single_nat_gateway = true
+
+cluster_version                      = "1.33"
+cluster_endpoint_public_access_cidrs = ["203.0.113.0/24"]
+cluster_admin_role_arns = {
+  platform-admins = "arn:aws:iam::<AWS_ACCOUNT_ID>:role/<PROJECT>-platform-admin"
+}
+
+node_instance_types = ["m6i.large"]
+node_min_size       = 2
+node_max_size       = 4
+node_desired_size   = 2
+
+services = ["<SERVICE>"]
+
+create_ecr_repositories = true
+workload_identity_mode  = "irsa"
+
+service_policy_json = {
+  # "<SERVICE>" = "{\"Version\":\"2012-10-17\",\"Statement\":[...]}"  (or build it with data.aws_iam_policy_document in a .tf file)
+}
+
+create_github_oidc = true
+github_org         = "<ORG>"
+github_repos       = ["<REPO>"]
+
+create_cluster_secret_store = false

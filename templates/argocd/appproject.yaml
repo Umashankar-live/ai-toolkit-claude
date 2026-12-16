@@ -1,0 +1,34 @@
+# AppProject for <PROJECT>: only the GitOps repo, only <PROJECT>-* namespaces in the local cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: "<PROJECT>"
+  namespace: argocd
+  # Prevent deletion while Applications still reference the project.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  description: "<PROJECT> services (dev, qa, stg, prd)"
+  sourceRepos:
+    - "<GITOPS_REPO_URL>"
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "<PROJECT>-*"
+  # Namespaces are created by Argo CD (CreateNamespace=true); nothing else cluster-scoped.
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+  orphanedResources:
+    warn: true
+  roles:
+    - name: read-only
+      description: Read-only access to <PROJECT> applications
+      policies:
+        - p, proj:<PROJECT>:read-only, applications, get, <PROJECT>/*, allow
+      groups:
+        - "<ORG>:<PROJECT>-developers"

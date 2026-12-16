@@ -1,0 +1,54 @@
+{
+  "title": "<SERVICE> overview",
+  "uid": "<SERVICE>-overview",
+  "schemaVersion": 39,
+  "tags": ["<PROJECT>", "<SERVICE>"],
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "datasource", "type": "datasource", "query": "prometheus", "label": "Datasource" },
+      {
+        "name": "namespace",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "${datasource}" },
+        "query": "label_values(kube_pod_info{namespace=~\"<PROJECT>-.*\"}, namespace)",
+        "refresh": 2
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Request rate",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [{ "refId": "A", "expr": "sum(rate(http_server_requests_seconds_count{service=\"<SERVICE>\", namespace=\"$namespace\"}[5m]))" }]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "5xx ratio",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [{ "refId": "A", "expr": "sum(rate(http_server_requests_seconds_count{service=\"<SERVICE>\", namespace=\"$namespace\", status=~\"5..\"}[5m])) / sum(rate(http_server_requests_seconds_count{service=\"<SERVICE>\", namespace=\"$namespace\"}[5m]))" }]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "p95 latency",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [{ "refId": "A", "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service=\"<SERVICE>\", namespace=\"$namespace\"}[5m])))" }]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Pod restarts (1h)",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "targets": [{ "refId": "A", "expr": "sum by (pod) (increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\", container=\"<SERVICE>\"}[1h]))" }]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "JVM heap used",
+      "gridPos": { "x": 0, "y": 16, "w": 24, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "${datasource}" },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [{ "refId": "A", "expr": "sum by (pod) (jvm_memory_used_bytes{service=\"<SERVICE>\", namespace=\"$namespace\", area=\"heap\"})" }]
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+# Two ApplicationSets over services x envs:
+#   <PROJECT>-nonprod : dev, qa  -> automated sync (prune + selfHeal)
+#   <PROJECT>-prod    : stg, prd -> manual sync (operator clicks Sync after the promotion PR merges)
+# Add a service by adding it to both service lists. Chart lives at deploy/helm/<service>/ in the GitOps repo.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: "<PROJECT>-nonprod"
+  namespace: argocd
+spec:
+  goTemplate: false
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - service: "<SERVICE>"
+                # - service: "<SERVICE>-web"
+          - list:
+              elements:
+                - env: dev
+                - env: qa
+  template:
+    metadata:
+      name: "<PROJECT>-{{env}}-{{service}}"
+      labels:
+        project: "<PROJECT>"
+        env: "{{env}}"
+        service: "{{service}}"
+    spec:
+      project: "<PROJECT>"
+      source:
+        repoURL: "<GITOPS_REPO_URL>"
+        targetRevision: main
+        path: "deploy/helm/{{service}}"
+        helm:
+          releaseName: "{{service}}"
+          valueFiles:
+            - values.yaml
+            - "values-{{env}}.yaml"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "<PROJECT>-{{env}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+          - PruneLast=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
+      revisionHistoryLimit: 10
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: "<PROJECT>-prod"
+  namespace: argocd
+spec:
+  goTemplate: false
+  generators:
+    - matrix:
+        generators:
+          - list:
+              elements:
+                - service: "<SERVICE>"
+                # - service: "<SERVICE>-web"
+          - list:
+              elements:
+                - env: stg
+                - env: prd
+  # Do not let ApplicationSet changes delete production Applications.
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: "<PROJECT>-{{env}}-{{service}}"
+      labels:
+        project: "<PROJECT>"
+        env: "{{env}}"
+        service: "{{service}}"
+    spec:
+      project: "<PROJECT>"
+      source:
+        repoURL: "<GITOPS_REPO_URL>"
+        targetRevision: main
+        path: "deploy/helm/{{service}}"
+        helm:
+          releaseName: "{{service}}"
+          valueFiles:
+            - values.yaml
+            - "values-{{env}}.yaml"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "<PROJECT>-{{env}}"
+      # No "automated" block: stg/prd sync manually after review.
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+          - PruneLast=true
+      revisionHistoryLimit: 10

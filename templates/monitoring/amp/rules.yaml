@@ -1,0 +1,49 @@
+# Amazon Managed Prometheus rule file (plain Prometheus format).
+# Deploy with Terraform: aws_prometheus_rule_group_namespace { data = file("monitoring/amp/rules.yaml") }
+# Same alerts as ../prometheus-rules/app-alerts.yaml (keep both in sync if you use both backends).
+groups:
+  - name: <SERVICE>.availability
+    rules:
+      - alert: PodCrashLooping
+        expr: increase(kube_pod_container_status_restarts_total{namespace=~"<PROJECT>-.*", container="<SERVICE>"}[15m]) > 3
+        for: 5m
+        labels: { severity: critical, service: <SERVICE> }
+        annotations:
+          summary: "{{ $labels.pod }} is restarting"
+          runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#crashloop"
+      - alert: PodNotReady
+        expr: sum by (namespace, pod) (kube_pod_status_ready{namespace=~"<PROJECT>-.*", condition="false", pod=~"<SERVICE>-.*"}) > 0
+        for: 10m
+        labels: { severity: warning, service: <SERVICE> }
+        annotations:
+          summary: "{{ $labels.pod }} not ready for 10m"
+          runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#not-ready"
+  - name: <SERVICE>.http
+    rules:
+      - alert: High5xxRate
+        expr: |
+          sum by (namespace) (rate(http_server_requests_seconds_count{service="<SERVICE>", status=~"5.."}[5m]))
+            / sum by (namespace) (rate(http_server_requests_seconds_count{service="<SERVICE>"}[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical, service: <SERVICE> }
+        annotations:
+          summary: "<SERVICE> 5xx rate above 5%"
+          runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#5xx"
+      - alert: HighLatencyP95
+        expr: histogram_quantile(0.95, sum by (namespace, le) (rate(http_server_requests_seconds_bucket{service="<SERVICE>"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning, service: <SERVICE> }
+        annotations:
+          summary: "<SERVICE> p95 latency above 1s"
+          runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#latency"
+  - name: <SERVICE>.resources
+    rules:
+      - alert: JvmHeapHigh
+        expr: |
+          sum by (namespace, pod) (jvm_memory_used_bytes{service="<SERVICE>", area="heap"})
+            / sum by (namespace, pod) (jvm_memory_max_bytes{service="<SERVICE>", area="heap"}) > 0.9
+        for: 10m
+        labels: { severity: warning, service: <SERVICE> }
+        annotations:
+          summary: "{{ $labels.pod }} heap above 90%"
+          runbook_url: "https://<RUNBOOK_BASE>/<SERVICE>#heap"

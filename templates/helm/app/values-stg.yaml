@@ -1,0 +1,46 @@
+# stg overrides. Keep the same key set in values-dev/qa/stg/prd.yaml.
+
+replicaCount: 2
+
+image:
+  repository: "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/<PROJECT>/<SERVICE>"
+  # Updated by CI (GitOps bump / promotion PR). Do not edit other keys in the same commit.
+  tag: "0.0.0-replace"
+
+serviceAccount:
+  roleArn: "arn:aws:iam::<AWS_ACCOUNT_ID>:role/<PROJECT>-stg-<SERVICE>"
+
+ingress:
+  enabled: true
+  host: "<SERVICE>.stg.<DOMAIN>"
+  scheme: internet-facing
+  groupName: "<PROJECT>-stg"
+  certificateArn: "<ACM_CERTIFICATE_ARN>"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 768Mi
+  limits:
+    memory: 1Gi
+
+config:
+  SPRING_PROFILES_ACTIVE: "stg"
+  LOGGING_LEVEL_ROOT: "INFO"
+
+externalSecret:
+  enabled: false
+  remoteKey: "<PROJECT>/stg/<SERVICE>"
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 4
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+serviceMonitor:
+  # Requires Prometheus Operator CRDs (kube-prometheus-stack) in the cluster.
+  enabled: false

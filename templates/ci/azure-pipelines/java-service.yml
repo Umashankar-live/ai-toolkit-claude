@@ -1,0 +1,106 @@
+# Java 21 Spring Boot (Maven) service. Copy to .pipelines/<SERVICE>.yml (keep templates/ next to it).
+# PR: build + test. main: also image, Trivy, ECR push, GitOps bump (dev).
+# Needs: AWS Toolkit service connection <AWS_SERVICE_CONNECTION> (OIDC, assume role from terraform),
+# variable group "<PROJECT>-gitops" with secret GITOPS_TOKEN (contents:write on the GitOps repo).
+trigger:
+  branches:
+    include: [main]
+
+pr:
+  branches:
+    include: [main]
+
+pool:
+  vmImage: ubuntu-24.04
+
+variables:
+  - group: "<PROJECT>-gitops"
+  - name: awsServiceConnection
+    value: "<AWS_SERVICE_CONNECTION>"
+  - name: awsRegion
+    value: "<AWS_REGION>"
+  - name: awsAccountId
+    value: "<AWS_ACCOUNT_ID>"
+  - name: ecrRepository
+    value: "<PROJECT>/<SERVICE>"
+  - name: service
+    value: "<SERVICE>"
+  - name: gitopsRepoUrl
+    value: "<GITOPS_REPO_URL>"
+  - name: imageTag
+    value: $[ substring(variables['Build.SourceVersion'], 0, 7) ]
+  - name: isMain
+    value: $[ eq(variables['Build.SourceBranch'], 'refs/heads/main') ]
+  - name: MAVEN_CACHE_FOLDER
+    value: $(Pipeline.Workspace)/.m2/repository
+
+stages:
+  - stage: Build
+    jobs:
+      - job: build
+        timeoutInMinutes: 30
+        steps:
+          - task: Cache@2
+            displayName: Cache Maven repository
+            inputs:
+              key: 'maven | "$(Agent.OS)" | **/pom.xml'
+              restoreKeys: |
+                maven | "$(Agent.OS)"
+              path: $(MAVEN_CACHE_FOLDER)
+
+          - task: Maven@4
+            displayName: mvn verify
+            inputs:
+              mavenPomFile: pom.xml
+              goals: verify
+              options: -B -ntp -Dmaven.repo.local=$(MAVEN_CACHE_FOLDER)
+              javaHomeOption: Path
+              jdkDirectory: $(JAVA_HOME_21_X64)
+              publishJUnitResults: true
+              testResultsFiles: "**/target/surefire-reports/TEST-*.xml"
+
+  - stage: Image
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables.isMain, true))
+    jobs:
+      - job: image
+        timeoutInMinutes: 30
+        steps:
+          - template: templates/aws-ecr-push.yml
+            parameters:
+              awsCredentials: ${{ variables.awsServiceConnection }}
+              regionName: ${{ variables.awsRegion }}
+              awsAccountId: ${{ variables.awsAccountId }}
+              repository: ${{ variables.ecrRepository }}
+              imageTag: $(imageTag)
+
+  - stage: GitOpsBump
+    displayName: GitOps bump (dev)
+    dependsOn: Image
+    condition: succeeded()
+    jobs:
+      - job: bump
+        timeoutInMinutes: 10
+        steps:
+          - checkout: none
+          # yq (mikefarah v4) is preinstalled on Microsoft-hosted Ubuntu images.
+          - script: |
+              set -euo pipefail
+              AUTH="Authorization: Basic $(printf 'x-access-token:%s' "${GITOPS_TOKEN}" | base64 -w0)"
+              git -c http.extraHeader="${AUTH}" clone --depth 20 --branch main "$(gitopsRepoUrl)" gitops
+              cd gitops
+              FILE="deploy/helm/$(service)/values-dev.yaml"
+              yq -i '.image.tag = "$(imageTag)"' "${FILE}"
+              git add "${FILE}"
+              if git diff --cached --quiet; then echo "No change"; exit 0; fi
+              git -c user.name="azure-pipelines" -c user.email="azure-pipelines@users.noreply.local" \
+                commit -m "chore($(service)): deploy $(imageTag) to dev [build $(Build.BuildNumber)]"
+              for i in 1 2 3; do
+                git -c http.extraHeader="${AUTH}" pull --rebase origin main \
+                  && git -c http.extraHeader="${AUTH}" push origin HEAD:main && exit 0
+                sleep 5
+              done
+              exit 1
+            displayName: Set image.tag in values-dev.yaml
+            env:
+              GITOPS_TOKEN: $(GITOPS_TOKEN)

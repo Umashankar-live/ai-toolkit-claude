@@ -1,0 +1,127 @@
+# React (Vite, npm) app: PR = lint + test + build; main = also image, Trivy, ECR push, GitOps bump (dev).
+# Copy to .github/workflows/<SERVICE>.yml in the app repo.
+# Needs: IAM role from terraform/modules/github-oidc and repo secret GITOPS_TOKEN. AWS access is OIDC only.
+name: react-app
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: "<AWS_REGION>"
+  AWS_ROLE_ARN: "arn:aws:iam::<AWS_ACCOUNT_ID>:role/<PROJECT>-github-ci"
+  ECR_REPOSITORY: "<PROJECT>/<SERVICE>"
+  SERVICE: "<SERVICE>"
+  # owner/name of <GITOPS_REPO_URL>
+  GITOPS_REPOSITORY: "<ORG>/<PROJECT>-gitops"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      # CI=true makes Vitest/Jest run once instead of watching.
+      - run: npm test
+      - run: npm run build
+
+  image:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Build once, promote everywhere: no environment-specific build args.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.tag }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+
+      - name: Push image
+        run: docker push "${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.tag }}"
+
+  gitops-bump:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: gitops-bump-dev
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          token: ${{ secrets.GITOPS_TOKEN }}
+          ref: main
+
+      - name: Set image.tag in values-dev.yaml
+        uses: mikefarah/yq@v4.45.1
+        with:
+          cmd: yq -i '.image.tag = "${{ needs.image.outputs.tag }}"' "deploy/helm/${{ env.SERVICE }}/values-dev.yaml"
+
+      - name: Commit and push
+        env:
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "deploy/helm/${SERVICE}/values-dev.yaml"
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -m "chore(${SERVICE}): deploy ${TAG} to dev [source ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}]"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1

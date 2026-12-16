@@ -1,0 +1,51 @@
+# Step template: docker build -> Trivy scan -> ECR login + push.
+# AWS access uses the AWS Toolkit for Azure DevOps service connection configured for OIDC (assume role),
+# so no access keys are stored in Azure DevOps.
+parameters:
+  - name: awsCredentials
+    type: string
+  - name: regionName
+    type: string
+  - name: awsAccountId
+    type: string
+  - name: repository
+    type: string
+  - name: imageTag
+    type: string
+  - name: buildContext
+    type: string
+    default: .
+  - name: dockerfile
+    type: string
+    default: Dockerfile
+  - name: trivyVersion
+    type: string
+    default: "0.67.2"
+
+steps:
+  - script: |
+      set -euo pipefail
+      IMAGE_URI="${{ parameters.awsAccountId }}.dkr.ecr.${{ parameters.regionName }}.amazonaws.com/${{ parameters.repository }}:${{ parameters.imageTag }}"
+      echo "##vso[task.setvariable variable=imageUri]${IMAGE_URI}"
+      DOCKER_BUILDKIT=1 docker build -f "${{ parameters.dockerfile }}" -t "${IMAGE_URI}" "${{ parameters.buildContext }}"
+    displayName: Docker build
+
+  - script: |
+      set -euo pipefail
+      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+        "aquasec/trivy:${{ parameters.trivyVersion }}" image \
+        --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --no-progress "$(imageUri)"
+    displayName: Trivy scan (fail on HIGH,CRITICAL)
+
+  - task: AWSShellScript@1
+    displayName: ECR login and push
+    inputs:
+      awsCredentials: ${{ parameters.awsCredentials }}
+      regionName: ${{ parameters.regionName }}
+      scriptType: inline
+      inlineScript: |
+        set -euo pipefail
+        REGISTRY="${{ parameters.awsAccountId }}.dkr.ecr.${{ parameters.regionName }}.amazonaws.com"
+        aws ecr get-login-password --region "${{ parameters.regionName }}" \
+          | docker login --username AWS --password-stdin "${REGISTRY}"
+        docker push "$(imageUri)"

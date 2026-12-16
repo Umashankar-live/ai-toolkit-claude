@@ -1,0 +1,7 @@
+# Copy to .github/CODEOWNERS and replace the team handles.
+*                         @<ORG>/devops
+/deploy/helm/             @<ORG>/devops
+/deploy/argocd/           @<ORG>/devops
+/infra/terraform/         @<ORG>/devops @<ORG>/platform-security
+/.github/workflows/       @<ORG>/devops
+/monitoring/              @<ORG>/devops @<ORG>/sre

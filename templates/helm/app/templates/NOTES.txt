@@ -1,0 +1,15 @@
+{{ include "app.fullname" . }} deployed to namespace {{ .Release.Namespace }}.
+
+Image: {{ include "app.image" . }}
+{{- if .Values.ingress.enabled }}
+URL:   https://{{ .Values.ingress.host }}{{ .Values.ingress.path }}
+{{- else }}
+Port-forward: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "app.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
+
+Check rollout:
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/{{ include "app.fullname" . }}
+{{- if .Values.serviceAccount.roleArn }}
+
+IRSA role: {{ .Values.serviceAccount.roleArn }}
+{{- end }}

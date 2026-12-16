@@ -1,0 +1,136 @@
+# Defaults for every environment. values-<env>.yaml override a fixed key set (keep them in parity).
+# Java Spring Boot defaults. For a React/nginx service: set probes.*.path and ingress.healthcheckPath to /healthz,
+# podSecurityContext runAsUser/runAsGroup/fsGroup to 101 (nginx-unprivileged), and remove SPRING_* config keys.
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+image:
+  # ECR URL: <AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/<PROJECT>/<SERVICE>
+  repository: ""
+  # The single field CI updates (GitOps bump). Empty falls back to Chart.appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  # IRSA role. Leave empty when using EKS Pod Identity (association created in Terraform).
+  roleArn: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+containerPort: 8080
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  host: ""
+  path: /
+  pathType: Prefix
+  scheme: internet-facing
+  # Services sharing one ALB use the same group name.
+  groupName: ""
+  certificateArn: ""
+  healthcheckPath: /actuator/health/readiness
+  annotations: {}
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+probes:
+  startup:
+    enabled: true
+    path: /actuator/health/liveness
+    initialDelaySeconds: 0
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 30
+  readiness:
+    enabled: true
+    path: /actuator/health/readiness
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  liveness:
+    enabled: true
+    path: /actuator/health/liveness
+    initialDelaySeconds: 0
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# Plain env vars rendered inline (non-secret).
+env: {}
+
+# Non-secret config rendered into a ConfigMap and loaded with envFrom.
+config: {}
+
+# Secrets from AWS Secrets Manager via External Secrets Operator, loaded with envFrom.
+externalSecret:
+  enabled: false
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore
+  # Secrets Manager secret name holding a JSON object; every key becomes an env var.
+  remoteKey: ""
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: false
+  path: /actuator/prometheus
+  interval: 30s
+  labels: {}
+
+topologySpread:
+  enabled: true
+  maxSkew: 1
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+tmpVolume:
+  sizeLimit: 256Mi
+
+terminationGracePeriodSeconds: 30
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

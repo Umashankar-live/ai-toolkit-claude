@@ -1,0 +1,46 @@
+# qa overrides. Keep the same key set in values-dev/qa/stg/prd.yaml.
+
+replicaCount: 1
+
+image:
+  repository: "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/<PROJECT>/<SERVICE>"
+  # Updated by CI (GitOps bump / promotion PR). Do not edit other keys in the same commit.
+  tag: "0.0.0-replace"
+
+serviceAccount:
+  roleArn: "arn:aws:iam::<AWS_ACCOUNT_ID>:role/<PROJECT>-qa-<SERVICE>"
+
+ingress:
+  enabled: true
+  host: "<SERVICE>.qa.<DOMAIN>"
+  scheme: internet-facing
+  groupName: "<PROJECT>-qa"
+  certificateArn: "<ACM_CERTIFICATE_ARN>"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+config:
+  SPRING_PROFILES_ACTIVE: "qa"
+  LOGGING_LEVEL_ROOT: "INFO"
+
+externalSecret:
+  enabled: false
+  remoteKey: "<PROJECT>/qa/<SERVICE>"
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 2
+
+pdb:
+  enabled: false
+  minAvailable: 1
+
+serviceMonitor:
+  # Requires Prometheus Operator CRDs (kube-prometheus-stack) in the cluster.
+  enabled: false

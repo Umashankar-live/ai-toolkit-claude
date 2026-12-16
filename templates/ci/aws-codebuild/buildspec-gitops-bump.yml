@@ -1,0 +1,42 @@
+# CodeBuild: GitOps bump. Sets image.tag in deploy/helm/<SERVICE>/values-<TARGET_ENV>.yaml of the GitOps repo.
+# CodePipeline passes TARGET_ENV and IMAGE_TAG (exported by buildspec-java.yml / buildspec-react.yml) as overrides.
+# The git token is read from Secrets Manager at runtime; it never appears in the buildspec or logs.
+version: 0.2
+
+env:
+  variables:
+    SERVICE: "<SERVICE>"
+    TARGET_ENV: "dev"
+    GITOPS_REPO_URL: "<GITOPS_REPO_URL>"
+    YQ_VERSION: "v4.45.1"
+  secrets-manager:
+    # Secret "<PROJECT>/ci/gitops-token" with JSON key "token" (PAT / app token with contents:write).
+    GITOPS_TOKEN: "<PROJECT>/ci/gitops-token:token"
+
+phases:
+  install:
+    commands:
+      - curl -sSfL -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+      - chmod +x /usr/local/bin/yq
+
+  build:
+    commands:
+      # IMAGE_TAG comes from the pipeline (#{BuildVariables.IMAGE_TAG}); fallback: image-tag.txt from BuildOutput.
+      - IMAGE_TAG="${IMAGE_TAG:-$(cat "${CODEBUILD_SRC_DIR_BuildOutput:-$CODEBUILD_SRC_DIR}/image-tag.txt")}"
+      - test -n "${IMAGE_TAG}"
+      - echo "Setting ${SERVICE} ${TARGET_ENV} image.tag=${IMAGE_TAG}"
+      # Credential helper keeps the token out of the remote URL and .git/config.
+      - git config --global credential.helper '!f() { echo username=x-access-token; echo "password=${GITOPS_TOKEN}"; }; f'
+      - git config --global user.name "codebuild-gitops-bot"
+      - git config --global user.email "codebuild-gitops-bot@users.noreply.github.com"
+      - git clone --depth 20 --branch main "${GITOPS_REPO_URL}" gitops
+      - cd gitops
+      - yq -i ".image.tag = \"${IMAGE_TAG}\"" "deploy/helm/${SERVICE}/values-${TARGET_ENV}.yaml"
+      - git add "deploy/helm/${SERVICE}/values-${TARGET_ENV}.yaml"
+      - |
+        if git diff --cached --quiet; then
+          echo "No change"
+        else
+          git commit -m "chore(${SERVICE}): deploy ${IMAGE_TAG} to ${TARGET_ENV} [codebuild ${CODEBUILD_BUILD_NUMBER}]"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; [ "$i" = 3 ] && exit 1; done
+        fi

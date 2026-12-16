@@ -1,0 +1,83 @@
+# Promote an image tag between environments by opening a PR in the GitOps repo.
+# Copy to .github/workflows/promote.yml in the GitOps repo (<GITOPS_REPO_URL>).
+# Allowed paths: dev -> qa, qa -> stg, stg -> prd. stg/prd PRs need CODEOWNERS approval; Argo CD syncs after merge.
+# PRs opened with GITHUB_TOKEN do not trigger other workflows; set secret GITOPS_TOKEN if PR checks must run.
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service (folder under deploy/helm/)
+        required: true
+        type: string
+      from_env:
+        description: Source environment
+        required: true
+        type: choice
+        options: [dev, qa, stg]
+      to_env:
+        description: Target environment
+        required: true
+        type: choice
+        options: [qa, stg, prd]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: promote-${{ inputs.service }}-${{ inputs.to_env }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SERVICE: ${{ inputs.service }}
+      FROM_ENV: ${{ inputs.from_env }}
+      TO_ENV: ${{ inputs.to_env }}
+      GH_TOKEN: ${{ secrets.GITOPS_TOKEN || github.token }}
+    steps:
+      - name: Validate promotion path
+        run: |
+          case "${FROM_ENV}->${TO_ENV}" in
+            "dev->qa"|"qa->stg"|"stg->prd") ;;
+            *) echo "::error::Invalid promotion ${FROM_ENV} -> ${TO_ENV}"; exit 1 ;;
+          esac
+          [[ "${SERVICE}" =~ ^[a-z0-9-]+$ ]] || { echo "::error::Invalid service name"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITOPS_TOKEN || github.token }}
+          ref: main
+
+      - name: Read source tag
+        id: src
+        uses: mikefarah/yq@v4.45.1
+        with:
+          cmd: yq '.image.tag' "deploy/helm/${{ inputs.service }}/values-${{ inputs.from_env }}.yaml"
+
+      - name: Write target tag
+        uses: mikefarah/yq@v4.45.1
+        with:
+          cmd: yq -i '.image.tag = "${{ steps.src.outputs.result }}"' "deploy/helm/${{ inputs.service }}/values-${{ inputs.to_env }}.yaml"
+
+      - name: Open pull request
+        env:
+          TAG: ${{ steps.src.outputs.result }}
+        run: |
+          [[ -n "${TAG}" && "${TAG}" != "null" && "${TAG}" != "0.0.0-replace" ]] || { echo "::error::No deployable tag in ${FROM_ENV}"; exit 1; }
+          FILE="deploy/helm/${SERVICE}/values-${TO_ENV}.yaml"
+          if git diff --quiet -- "${FILE}"; then echo "${TO_ENV} already at ${TAG}"; exit 0; fi
+          BRANCH="promote/${SERVICE}-${TO_ENV}-${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${BRANCH}"
+          git add "${FILE}"
+          git commit -m "chore(${SERVICE}): promote ${TAG} ${FROM_ENV} -> ${TO_ENV}"
+          git push --force-with-lease origin "${BRANCH}"
+          gh pr create --base main --head "${BRANCH}" \
+            --title "Promote ${SERVICE} ${TAG} to ${TO_ENV}" \
+            --body "Promotes \`${SERVICE}\` image tag \`${TAG}\` from \`${FROM_ENV}\` to \`${TO_ENV}\`. Triggered by @${GITHUB_ACTOR}. Rollback: revert this PR."

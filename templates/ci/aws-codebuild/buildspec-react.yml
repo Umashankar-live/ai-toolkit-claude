@@ -1,0 +1,62 @@
+# CodeBuild: React (Vite, npm) lint, test, build, image, Trivy scan, ECR push.
+# Image: aws/codebuild/amazonlinux-x86_64-standard:5.0 (privileged mode on for docker).
+# AWS access comes from the CodeBuild service role; no keys in env vars.
+version: 0.2
+
+env:
+  variables:
+    AWS_ACCOUNT_ID: "<AWS_ACCOUNT_ID>"
+    ECR_REPOSITORY: "<PROJECT>/<SERVICE>"
+    SERVICE: "<SERVICE>"
+    TRIVY_VERSION: "0.67.2"
+    CI: "true"
+  exported-variables:
+    - IMAGE_TAG
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" | tar -xz -C /usr/local/bin trivy
+      - trivy --version
+
+  pre_build:
+    commands:
+      - export REGISTRY="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+      - export IMAGE_TAG="$(echo "${CODEBUILD_RESOLVED_SOURCE_VERSION}" | cut -c1-7)"
+      - export IMAGE_URI="${REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+      - aws ecr get-login-password --region "${AWS_REGION}" | docker login --username AWS --password-stdin "${REGISTRY}"
+      - npm ci --no-audit --no-fund
+
+  build:
+    commands:
+      - npm run lint
+      - npm test
+      - npm run build
+      - DOCKER_BUILDKIT=1 docker build -t "${IMAGE_URI}" .
+
+  post_build:
+    commands:
+      - test "${CODEBUILD_BUILD_SUCCEEDING}" = "1"
+      - trivy image --exit-code 1 --ignore-unfixed --severity HIGH,CRITICAL --no-progress "${IMAGE_URI}"
+      - docker push "${IMAGE_URI}"
+      - echo "${IMAGE_TAG}" > image-tag.txt
+      - printf '[{"name":"%s","imageUri":"%s"}]' "${SERVICE}" "${IMAGE_URI}" > imagedefinitions.json
+
+# Requires a JUnit reporter in the test runner (e.g. vitest --reporter=junit --outputFile=reports/junit.xml).
+reports:
+  junit:
+    files:
+      - "reports/junit*.xml"
+    file-format: JUNITXML
+
+artifacts:
+  files:
+    - image-tag.txt
+    - imagedefinitions.json
+
+cache:
+  paths:
+    - "node_modules/**/*"
+    - "/root/.npm/**/*"

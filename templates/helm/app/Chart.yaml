@@ -1,0 +1,9 @@
+apiVersion: v2
+name: app
+description: Generic chart for a <PROJECT> service (Java Spring Boot or React/nginx) on EKS. Rename to <SERVICE> when copying.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.29.0-0"
+maintainers:
+  - name: <PROJECT>-devops

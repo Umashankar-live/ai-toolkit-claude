@@ -1,0 +1,46 @@
+# prd overrides. Keep the same key set in values-dev/qa/stg/prd.yaml.
+
+replicaCount: 3
+
+image:
+  repository: "<AWS_ACCOUNT_ID>.dkr.ecr.<AWS_REGION>.amazonaws.com/<PROJECT>/<SERVICE>"
+  # Updated by CI (GitOps bump / promotion PR). Do not edit other keys in the same commit.
+  tag: "0.0.0-replace"
+
+serviceAccount:
+  roleArn: "arn:aws:iam::<AWS_ACCOUNT_ID>:role/<PROJECT>-prd-<SERVICE>"
+
+ingress:
+  enabled: true
+  host: "<SERVICE>.prd.<DOMAIN>"
+  scheme: internet-facing
+  groupName: "<PROJECT>-prd"
+  certificateArn: "<ACM_CERTIFICATE_ARN>"
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 1536Mi
+
+config:
+  SPRING_PROFILES_ACTIVE: "prd"
+  LOGGING_LEVEL_ROOT: "INFO"
+
+externalSecret:
+  enabled: false
+  remoteKey: "<PROJECT>/prd/<SERVICE>"
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+serviceMonitor:
+  # Requires Prometheus Operator CRDs (kube-prometheus-stack) in the cluster.
+  enabled: false
