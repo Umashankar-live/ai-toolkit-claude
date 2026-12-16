@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1",
+
+    "DEVOPS_AWS_PROFILE": "<READONLY_SSO_PROFILE>",
+    "DEVOPS_AWS_WRITE_PROFILE": "<WRITE_SSO_PROFILE>",
+    "DEVOPS_AWS_REGION": "<AWS_REGION>",
+    "AMP_WORKSPACE_URL": "https://aps-workspaces.<AWS_REGION>.amazonaws.com/workspaces/<WORKSPACE_ID>",
+    "GRAFANA_URL": "https://<GRAFANA_HOST>",
+    "ARGOCD_BASE_URL": "https://<ARGOCD_HOST>",
+    "ADO_ORG": "<ORG>"
+  }
+}

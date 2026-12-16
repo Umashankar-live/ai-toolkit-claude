@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Pre-commit: block CRLF and run the changed-only validators for the areas touched by staged files.
+# Bypass in an emergency with: git commit --no-verify
+set -uo pipefail
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT" || exit 1
+S=scripts
+mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACMR)
+[[ ${#staged[@]} -eq 0 ]] && exit 0
+
+fail=0
+crlf=()
+for f in "${staged[@]}"; do
+  [[ -f "$f" ]] || continue
+  case "$f" in *.png|*.jpg|*.jpeg|*.gif|*.ico|*.zip|*.jar|*.tgz|*.pdf|*.woff*|*.ttf) continue ;; esac
+  if [[ $(git show ":$f" 2>/dev/null | tr -dc '\r' | wc -c) -gt 0 ]]; then crlf+=("$f"); fi
+done
+if [[ ${#crlf[@]} -gt 0 ]]; then
+  echo "pre-commit: CRLF line endings in staged files (convert to LF):"
+  printf '  %s\n' "${crlf[@]}"
+  fail=1
+fi
+
+has() { printf '%s\n' "${staged[@]}" | grep -Eq "$1"; }
+run() { echo "pre-commit: $*"; "$@" || fail=1; }
+
+if has '^deploy/helm/'; then
+  run "$S/validate-helm.sh" --changed-only
+  run "$S/compare-helm-values.sh"
+fi
+if has '(^|/)\.github/workflows/|(^|/)buildspec[^/]*\.ya?ml$|(^|/)azure-pipelines[^/]*\.ya?ml$|^\.pipelines/'; then
+  run "$S/validate-pipelines.sh" --changed-only
+fi
+if has '^infra/terraform/.*\.tf$'; then
+  run "$S/validate-terraform.sh" --path infra/terraform --changed-only
+fi
+
+if [[ $fail -ne 0 ]]; then
+  echo "pre-commit: checks failed. Fix the errors above, or bypass with: git commit --no-verify"
+  exit 1
+fi
+exit 0

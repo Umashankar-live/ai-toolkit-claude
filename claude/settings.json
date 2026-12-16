@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "defaultMode": "plan",
+    "allow": [
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(kubectl get *)",
+      "Bash(kubectl describe *)",
+      "Bash(kubectl logs *)",
+      "Bash(kubectl top *)",
+      "Bash(kubectl config get-contexts *)",
+      "Bash(helm lint *)",
+      "Bash(helm template *)",
+      "Bash(helm list *)",
+      "Bash(helm status *)",
+      "Bash(helm history *)",
+      "Bash(terraform fmt *)",
+      "Bash(terraform validate *)",
+      "Bash(tflint *)",
+      "Bash(hadolint *)",
+      "Bash(actionlint *)",
+      "Bash(docker build --check *)",
+      "Bash(aws sts get-caller-identity *)",
+      "Bash(./scripts/validate-*)",
+      "Bash(bash scripts/validate-*)",
+      "mcp__aws-knowledge",
+      "mcp__aws-pricing",
+      "mcp__terraform"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git commit *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr merge *)",
+      "Bash(argocd app sync *)",
+      "Bash(kubectl apply *)",
+      "Bash(helm upgrade *)",
+      "Bash(helm rollback *)",
+      "mcp__aws-write",
+      "mcp__eks-write",
+      "mcp__argocd-write",
+      "mcp__github-write",
+      "mcp__jira",
+      "mcp__grafana"
+    ],
+    "deny": [
+      "Bash(terraform apply *)",
+      "Bash(terraform destroy *)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(docker push *)",
+      "Bash(docker login *)",
+      "Bash(aws secretsmanager get-secret-value *)",
+      "Bash(aws iam create-access-key *)",
+      "Bash(rm -rf *)",
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/*.tfstate)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/kubeconfig*)"
+    ]
+  },
+  "disabledMcpjsonServers": ["aws-write", "eks-write", "argocd-write", "github-write"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-commands.js\"",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
